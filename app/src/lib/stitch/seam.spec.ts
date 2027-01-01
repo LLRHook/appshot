@@ -110,11 +110,12 @@ describe('validateSeamIntegrity', () => {
 	it('rejects slides with mismatched device heights across a seam', () => {
 		const a = baseSlide('a');
 		const b = baseSlide('b');
-		b.device = 'ipad-13';
 		const img = makeImage('img-1', 1320, 1600);
 		a.continuity.outgoing = img;
 		b.continuity.incoming = img;
 		const anchors = computeSeamGeometry(a, b, 0)!;
+		b.device = 'ipad-13';
+		expect(computeSeamGeometry(a, b, 0)).toBeNull();
 		expect(validateSeamIntegrity(anchors, a, b).valid).toBe(false);
 	});
 
@@ -157,5 +158,67 @@ describe('collectSeams', () => {
 		const seams = collectSeams([s1, s2, s3]);
 		expect(seams).toHaveLength(1);
 		expect(seams[0].leftSlideId).toBe('s2');
+	});
+});
+
+describe('saved decks and stale seam geometry', () => {
+	function linked() {
+		const a = baseSlide('left');
+		const b = baseSlide('right');
+		a.continuity.outgoing = { ...makeImage('linked', 549, 613), blobUrl: '' };
+		b.continuity.incoming = { ...a.continuity.outgoing };
+		return { a, b };
+	}
+
+	it.each(Object.keys(DEVICES) as Slide['device'][])(
+		'uses the shared asset when both URLs have been stripped on %s',
+		(device) => {
+			const { a, b } = linked();
+			a.device = b.device = device;
+			for (const inset of [-99.2, -1, 0, 82.5]) {
+				a.continuity.inset = b.continuity.inset = inset;
+				const pair = collectSeams([a, b]);
+				expect(pair).toHaveLength(1);
+				expect(pair[0].rightX).toBe(pair[0].leftX - DEVICES[device].width);
+				expect(pair[0].imageId).toBe('linked');
+				expect(validateSeamIntegrity(pair[0], a, b).valid).toBe(true);
+			}
+		}
+	);
+
+	it('rejects stale geometry even when the horizontal spacing still matches', () => {
+		const { a, b } = linked();
+		const original = computeSeamGeometry(a, b, 0)!;
+		for (const patch of [
+			{ imageHeight: 612 },
+			{ inset: 1 },
+			{ y: NaN },
+			{ imageId: 'replaced' },
+			{ leftSlideId: 'other' },
+			{ leftX: original.leftX + 1, rightX: original.rightX + 1 }
+		]) {
+			expect(validateSeamIntegrity({ ...original, ...patch }, a, b).valid).toBe(false);
+		}
+		a.continuity.outgoing!.id = b.continuity.incoming!.id = 'other';
+		expect(validateSeamIntegrity(original, a, b).valid).toBe(false);
+	});
+
+	it.each([0, -1, NaN, Infinity, 1.5, 16385])('skips invalid shared dimensions %s', (n) => {
+		const { a, b } = linked();
+		a.continuity.outgoing!.naturalWidth = b.continuity.incoming!.naturalWidth = n;
+		expect(collectSeams([a, b])).toEqual([]);
+	});
+
+	it('checks both sources, device, position and slide identities', () => {
+		const { a, b } = linked();
+		for (const change of [{ naturalWidth: 552 }, { naturalHeight: 22 }, { blobUrl: 'blob:only' }]) {
+			const right = structuredClone(b);
+			Object.assign(right.continuity.incoming!, change);
+			expect(computeSeamGeometry(a, right, 0)).toBeNull();
+		}
+		for (const index of [-1, Infinity, 0.1]) expect(computeSeamGeometry(a, b, index)).toBeNull();
+		expect(computeSeamGeometry(a, { ...b, id: a.id }, 0)).toBeNull();
+		a.continuity.inset = b.continuity.inset = Infinity;
+		expect(computeSeamGeometry(a, b, 0)).toBeNull();
 	});
 });

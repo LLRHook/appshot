@@ -139,6 +139,8 @@ export function checkRasterHeader(url: string, ref?: ImageRef) {
 }
 
 export function validateDeck(value: unknown) {
+	if (isRecord(value) && value.version === 2 && Array.isArray(value.targets) && value.assets)
+		throw new Error('Open this Studio copy in Appshot Studio. Choose a v1 deck to edit here.');
 	if (!isRecord(value) || value.format !== 'appshot' || value.version !== 1)
 		throw new Error('Expected an Appshot v1 deck.');
 	const composition = validateComposition(value.composition);

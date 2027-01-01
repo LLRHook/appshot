@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { saveStudioCopy } from '#lib/studio-copy.js';
 	import { checkRasterHeader, readDeck, saveDeck, type Draft } from '#lib/deck.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { onDestroy, tick } from 'svelte';
@@ -33,7 +34,7 @@
 		renderSlideToCanvas,
 		type SyntheticScreenTheme
 	} from '#lib/render/index.js';
-	import { computeSeamGeometry, validateSeamIntegrity } from '#lib/stitch/index.js';
+	import { computeSeamGeometry } from '#lib/stitch/index.js';
 
 	const demo = createSyntheticDemoBundle();
 	const sharedImageCache = new ImageDecodeCache(24);
@@ -91,9 +92,11 @@
 		return composition.slides.slice(0, -1).map((left, idx) => {
 			const right = composition.slides[idx + 1];
 			const anchors = computeSeamGeometry(left, right, idx);
-			if (!anchors) return { linked: false, valid: false, reason: 'Unlinked' };
-			const check = validateSeamIntegrity(anchors, left, right);
-			return { linked: true, valid: check.valid, reason: check.reason ?? 'Aligned' };
+			return {
+				linked: !!left.continuity.outgoing || !!right.continuity.incoming,
+				valid: !!anchors,
+				reason: anchors ? 'Aligned' : 'Check the shared image and display size'
+			};
 		});
 	});
 
@@ -455,6 +458,17 @@
 		}
 	}
 
+	function downloadStudio() {
+		if (exportDisabled) return;
+		try {
+			const copy = saveStudioCopy({ composition, images, selectedIndex });
+			triggerDownload(copy, 'screenshots-studio-v2.appshot.json');
+			fileNotice = 'Studio copy started. Save your deck separately to reopen it here.';
+		} catch (error) {
+			fileNotice = error instanceof Error ? error.message : 'Could not prepare the Studio copy.';
+		}
+	}
+
 	async function openDraft() {
 		const file = deckInput.files?.[0];
 		deckInput.value = '';
@@ -696,6 +710,25 @@
 				</button>
 			</div>
 
+			<details class="mb-3 rounded-lg border border-neutral-700 text-xs text-neutral-200">
+				<summary class="cursor-pointer p-3 font-medium">Move a copy to Appshot Studio</summary>
+				<div class="space-y-3 px-3 pb-3 leading-relaxed">
+					<p>
+						For Studio v2 only. Includes full images and editable text for this display. Paired
+						images become separate overlays. Set the app name in Studio, then check the wordmark,
+						cropping and text placement.
+					</p>
+					<p>Use Save deck to reopen your original here.</p>
+					<button
+						type="button"
+						disabled={exportDisabled}
+						onclick={downloadStudio}
+						class="w-full rounded-md border border-sky-400/40 bg-sky-500/10 py-2 font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+					>
+						Download Studio copy
+					</button>
+				</div>
+			</details>
 			<p role="status" class="mb-3 text-xs text-neutral-300 empty:hidden">{fileNotice}</p>
 			<div class="space-y-2">
 				{#each composition.slides as slide, idx (slide.id)}

@@ -252,3 +252,26 @@ test.describe('phone file controls', () => {
 		expect(await page.pageErrors()).toEqual([]);
 	});
 });
+
+test('a Studio copy has one portable asset per ID and identifies itself on reopen', async ({
+	page
+}) => {
+	await page.goto('/');
+	await page.locator('[data-testid="active-slide-canvas"][data-state="ready"]').waitFor();
+	const summary = page.getByText('Move a copy to Appshot Studio', { exact: true });
+	await summary.focus();
+	await page.keyboard.press('Enter');
+	const bytes = await download(page, 'Download Studio copy');
+	const copy = JSON.parse(bytes.toString('utf8'));
+	expect(copy.version).toBe(2);
+	expect(Object.keys(copy.assets)).toHaveLength(4);
+	expect(copy.slides[0].variants[copy.targets[0]].layers[0].crop.width).toBe(320);
+	await choose(page, bytes);
+	await expect(page.getByText(/Open this Studio copy/)).toBeVisible();
+	const native = JSON.parse((await download(page, 'Save deck')).toString('utf8'));
+	expect(native.version).toBe(1);
+	expect(
+		native.images[copy.slides[0].variants[copy.targets[0]].source.asset] ===
+			copy.assets[copy.slides[0].variants[copy.targets[0]].source.asset].url
+	).toBe(true);
+});

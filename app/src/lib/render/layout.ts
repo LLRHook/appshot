@@ -1,6 +1,6 @@
 import { DEVICES, type DeviceId } from '../model/devices';
 import type { Composition, FrameStyle, LayoutId, Slide } from '../model/types';
-import { computeSeamGeometry, validateSeamIntegrity } from '../stitch/seam';
+import { computeSeamGeometry } from '../stitch/seam';
 
 export interface Rect {
 	x: number;
@@ -283,14 +283,10 @@ function collectSlideSeams(slides: Slide[], slideIndex: number): SeamLayer[] {
 	if (slideIndex > 0) {
 		const prev = slides[slideIndex - 1];
 		const anchors = computeSeamGeometry(prev, current, slideIndex - 1);
-		if (
-			anchors &&
-			validateSeamIntegrity(anchors, prev, current).valid &&
-			current.continuity.incoming
-		) {
+		if (anchors) {
 			seams.push({
 				direction: 'incoming',
-				imageId: current.continuity.incoming.id,
+				imageId: anchors.imageId,
 				x: anchors.rightX,
 				y: anchors.y,
 				width: anchors.imageWidth,
@@ -302,14 +298,10 @@ function collectSlideSeams(slides: Slide[], slideIndex: number): SeamLayer[] {
 	if (slideIndex < slides.length - 1) {
 		const next = slides[slideIndex + 1];
 		const anchors = computeSeamGeometry(current, next, slideIndex);
-		if (
-			anchors &&
-			validateSeamIntegrity(anchors, current, next).valid &&
-			current.continuity.outgoing
-		) {
+		if (anchors) {
 			seams.push({
 				direction: 'outgoing',
-				imageId: current.continuity.outgoing.id,
+				imageId: anchors.imageId,
 				x: anchors.leftX,
 				y: anchors.y,
 				width: anchors.imageWidth,

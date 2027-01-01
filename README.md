@@ -55,6 +55,14 @@ The v1 JSON file contains `format: "appshot"`, `version: 1`, the selected slide 
 
 Files are limited to 65 MiB of UTF-8 JSON and the image and slide budgets below. Use embedded PNG, JPEG or WebP images. Unsupported versions, external paths, extra fields, missing or unreadable assets and inconsistent links leave your current work in place. PNG and ZIP downloads are finished artwork. Keep the editable file for future releases.
 
+### Take an editable copy to Appshot Studio
+
+If you have the Studio v2 editor, choose the display size here, apply any translation and **Save deck** first. Expand **Move a copy to Appshot Studio** in the Slides panel and select **Download Studio copy**. Open `screenshots-studio-v2.appshot.json` in Studio. Set **App name on screenshots**, inspect the headline wrapping and crops on each frame, then save a project file. Use a file backup even if browser storage is available.
+
+This one-way copy starts a new campaign for the current display with editable text, colors, effects and image references. Each paired image becomes two independent art layers with matching crops. Both use the same embedded original, including pixels outside the crops and any metadata. Share the file only with people who can see the source images. Check the stacking order, typography and placement with Studio’s renderer before exporting. Treat the built-in example as a draft.
+
+Studio accepts up to 10 slides, 180 characters per headline and 8,000 pixels per image side. If a paired image misses a slide entirely, adjust the inset so both halves are visible. Keep the v1 deck to continue editing here with the original links and selection.
+
 ## Rendering & Export Architecture
 
 - **Single shared renderer (`app/src/lib/render/`)**: Both the live editor preview (`<SlideCanvas>`) and the server export endpoints (`POST /api/render`, `POST /api/render/batch`) run the same deterministic Canvas 2D renderer (`renderSlideToCanvas`) at exact 1:1 App Store pixel dimensions, independent of display `devicePixelRatio`.
