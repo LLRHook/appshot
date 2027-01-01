@@ -304,3 +304,75 @@ test('a custom ribbon ID stays in the loaded deck without changing the next samp
 	expect(reset.composition.slides[0].continuity.outgoing!.id).toBe(id);
 	expect(reset.images[id]).not.toBe(original.images[id]);
 });
+
+test('deck history restores a deleted seam, upload and selection in both directions', async ({
+	page
+}) => {
+	await page.goto('/');
+	const undo = button(page, 'Undo'),
+		redo = button(page, 'Redo');
+	await expect(undo).toBeDisabled();
+	await expect(redo).toBeDisabled();
+	await button(page, /^2\. Seamless/).click();
+	await expect(undo).toBeDisabled();
+	const save = async () => digest(await download(page, 'Save deck'));
+	const original = await save();
+	await upload(page, 'notecraft');
+	const uploaded = await save();
+	expect(uploaded).not.toBe(original);
+	await button(page, 'Remove slide 2').click();
+	const reduced = await save();
+	expect(reduced).not.toBe(uploaded);
+	await undo.click();
+	await expect(button(page, /^2\. Seamless/)).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByText('Seam 1↔2: Aligned', { exact: true })).toBeVisible();
+	expect(await save()).toBe(uploaded);
+	await undo.click();
+	expect(await save()).toBe(original);
+	await expect(undo).toBeDisabled();
+	await redo.click();
+	expect(await save()).toBe(uploaded);
+	await redo.click();
+	expect(await save()).toBe(reduced);
+	await expect(redo).toBeDisabled();
+});
+
+test('deck history keeps native field shortcuts, clears redo on edits and resets only on replacement', async ({
+	page
+}) => {
+	await page.goto('/');
+	await button(page, '+ Add').click();
+	const field = page.getByLabel('Headline');
+	await field.focus();
+	await field.press('Control+z');
+	await expect(button(page, 'Remove slide 4')).toBeVisible();
+	const focus = () => button(page, 'Save deck').focus();
+	await focus();
+	await page.keyboard.press('Control+z');
+	await expect(button(page, 'Remove slide 4')).toHaveCount(0);
+	await page.keyboard.press('Control+Shift+z');
+	await expect(button(page, 'Remove slide 4')).toBeVisible();
+	await page.keyboard.press('Control+z');
+	await page.keyboard.press('Control+y');
+	await expect(button(page, 'Remove slide 4')).toBeVisible();
+	await page.keyboard.press('Control+z');
+	await expect(button(page, 'Redo')).toBeEnabled();
+	const before = await field.inputValue();
+	await field.fill('First');
+	await field.fill('First release');
+	await expect(button(page, 'Redo')).toBeDisabled();
+	await button(page, 'Undo').click();
+	await expect(field).toHaveValue(before);
+	await expect(button(page, 'Undo')).toBeDisabled();
+	const sample = await download(page, 'Save deck');
+	await choose(page, sample);
+	await expect(button(page, 'Replace deck')).toBeEnabled();
+	await page.keyboard.press('Escape');
+	await button(page, 'Redo').click();
+	await expect(field).toHaveValue('First release');
+	await choose(page, sample);
+	await button(page, 'Replace deck').click();
+	await expect(field).toHaveValue(before);
+	await expect(button(page, 'Undo')).toBeDisabled();
+	await expect(button(page, 'Redo')).toBeDisabled();
+});

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { emptyHistory, record, travel, type Direction } from '#lib/history.js';
 	import { saveStudioCopy } from '#lib/studio-copy.js';
 	import { checkRasterHeader, readDeck, saveDeck, type Draft } from '#lib/deck.js';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -125,15 +126,69 @@
 
 	const DEVICE_LIST = Object.values(DEVICES);
 
-	function updateCurrentSlide(mutator: (slide: Slide) => Slide): void {
-		composition = {
-			...composition,
-			slides: composition.slides.map((s, idx) => (idx === selectedIndex ? mutator(s) : s))
-		};
+	let history = $state.raw(emptyHistory());
+	const directions: Direction[] = ['undo', 'redo'];
+	const snapshot = (): Draft => ({ composition, images, selectedIndex });
+
+	function restore(next: Draft) {
+		composition = next.composition;
+		images = next.images;
+		selectedIndex = next.selectedIndex;
+	}
+
+	function change(edits: Partial<Draft>, field?: string) {
+		const before = snapshot();
+		const after = { ...before, ...edits };
+		history = record(history, before, after, field);
+		restore(after);
+	}
+
+	function move(direction: Direction) {
+		if (exportDisabled || replacement || opening) return;
+		const step = travel(history, snapshot(), direction);
+		if (!step) return;
+		history = step.history;
+		restore(step.draft);
+		statusMessage = direction === 'undo' ? 'Change undone.' : 'Change redone.';
+		fileNotice = '';
+	}
+
+	function historyKey(event: KeyboardEvent) {
+		if (
+			event.defaultPrevented ||
+			event.isComposing ||
+			event.altKey ||
+			!(event.ctrlKey || event.metaKey) ||
+			exportDisabled ||
+			document.querySelector('dialog[open]')
+		)
+			return;
+		const el = event.target;
+		if (el instanceof HTMLElement && (el.isContentEditable || el.closest('input,textarea,select')))
+			return;
+		const key = event.key.toLowerCase();
+		if (key !== 'z' && !(key === 'y' && event.ctrlKey && !event.shiftKey)) return;
+		const direction = event.shiftKey || key === 'y' ? 'redo' : 'undo';
+		if (!history[direction].length) return;
+		event.preventDefault();
+		move(direction);
+	}
+
+	function updateCurrentSlide(mutator: (slide: Slide) => Slide, field?: string): void {
+		change(
+			{
+				composition: {
+					...composition,
+					slides: composition.slides.map((s, idx) => (idx === selectedIndex ? mutator(s) : s))
+				}
+			},
+			field
+		);
 	}
 
 	function setDeckDevice(target: DeviceId): void {
-		composition = adaptCompositionToDevice(composition, target);
+		if (target === composition.device) return;
+		change({ composition: adaptCompositionToDevice(composition, target) });
 		statusMessage = `Adapted deck to ${DEVICES[target].label} (${DEVICES[target].width}×${DEVICES[target].height})`;
 	}
 
@@ -157,8 +212,10 @@
 			effects: { shadow: 'soft', glow: 20 },
 			continuity: { inset: 0 }
 		};
-		composition = { ...composition, slides: [...composition.slides, newSlide] };
-		selectedIndex = composition.slides.length - 1;
+		change({
+			composition: { ...composition, slides: [...composition.slides, newSlide] },
+			selectedIndex: composition.slides.length
+		});
 		panel = 'Edit';
 	}
 
@@ -175,10 +232,13 @@
 					return { ...slide, continuity: { ...slide.continuity, incoming: undefined } };
 				return slide;
 			});
-		composition = { ...composition, slides: nextSlides };
-		images = selectImages(composition, images);
-		selectedIndex =
-			index < selectedIndex ? selectedIndex - 1 : Math.min(selectedIndex, nextSlides.length - 1);
+		const next = { ...composition, slides: nextSlides };
+		change({
+			composition: next,
+			images: selectImages(next, images),
+			selectedIndex:
+				index < selectedIndex ? selectedIndex - 1 : Math.min(selectedIndex, nextSlides.length - 1)
+		});
 		statusMessage = 'Removed slide ' + (index + 1);
 	}
 
@@ -204,8 +264,7 @@
 		if (!checked.ok) throw new Error(checked.error);
 		const assets = validateImagesMap(selectImages(next, { ...images, [ref.id]: dataUrl }));
 		if (!assets.ok) throw new Error(assets.error);
-		images = assets.value;
-		composition = checked.value;
+		change({ images: assets.value, composition: checked.value });
 	}
 
 	function applySyntheticScreen(theme: SyntheticScreenTheme): void {
@@ -276,7 +335,7 @@
 			left.continuity.outgoing?.id === right.continuity.incoming?.id;
 
 		if (isLinked) {
-			composition = {
+			const next = {
 				...composition,
 				slides: composition.slides.map((s, idx) => {
 					if (idx === selectedIndex) {
@@ -288,7 +347,7 @@
 					return s;
 				})
 			};
-			images = selectImages(composition, images);
+			change({ composition: next, images: selectImages(next, images) });
 			statusMessage = `Unlinked seam between slide ${selectedIndex + 1} and ${selectedIndex + 2}`;
 		} else {
 			const { ref, dataUrl } = presets.ribbon;
@@ -317,15 +376,13 @@
 				statusMessage = checked.error;
 				return;
 			}
-			images = assets.value;
-			composition = checked.value;
-			updatePairedInset(inset);
+			change({ images: assets.value, composition: withPairedInset(checked.value, inset) });
 			statusMessage = `Linked continuity seam across slides ${selectedIndex + 1}–${selectedIndex + 2}`;
 		}
 	}
 
-	function updatePairedInset(inset: number): void {
-		const { slides } = composition;
+	function withPairedInset(base: Composition, inset: number): Composition {
+		const { slides } = base;
 		const connected = (i: number) => {
 			const id = slides[i]?.continuity.outgoing?.id;
 			return id && id === slides[i + 1]?.continuity.incoming?.id;
@@ -334,8 +391,8 @@
 		let last = selectedIndex;
 		while (connected(first - 1)) first--;
 		while (connected(last)) last++;
-		composition = {
-			...composition,
+		return {
+			...base,
 			slides: slides.map((s, idx) =>
 				idx < first || idx > last
 					? s
@@ -503,9 +560,8 @@
 		if (!replacement) return;
 		pendingUploads.clear();
 		sharedImageCache.clear();
-		composition = replacement.composition;
-		images = replacement.images;
-		selectedIndex = replacement.selectedIndex;
+		history = emptyHistory();
+		restore(replacement);
 		statusMessage = composition === demo.composition ? 'Loaded synthetic demo.' : 'Ready';
 		fileNotice = composition === demo.composition ? '' : 'Opened Appshot v1 deck.';
 		closeDialog();
@@ -516,9 +572,11 @@
 			const colors = [...s.background.colors];
 			colors[idx] = value;
 			return { ...s, background: { ...s.background, colors } };
-		});
+		}, 'color-' + idx);
 	}
 </script>
+
+<svelte:window onkeydown={historyKey} />
 
 <svelte:head>
 	<title>Appshot — Local App Store Screenshot Studio</title>
@@ -713,6 +771,22 @@
 				>
 					Save deck
 				</button>
+			</div>
+
+			<div class="mb-3 grid grid-cols-2 gap-2 text-xs font-medium">
+				{#each directions as action (action)}
+					<button
+						type="button"
+						disabled={exportDisabled || !history[action].length}
+						title={action === 'undo'
+							? 'Undo (Ctrl or Command + Z)'
+							: 'Redo (Ctrl or Command + Shift + Z)'}
+						class="min-h-9 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 disabled:text-neutral-400"
+						onclick={() => move(action)}
+					>
+						{action === 'undo' ? 'Undo' : 'Redo'}
+					</button>
+				{/each}
 			</div>
 
 			<details class="mb-3 rounded-lg border border-neutral-700 text-xs text-neutral-200">
@@ -925,7 +999,8 @@
 						document.getElementById(field)?.focus();
 					}}
 					onapply={(next, undo) => {
-						composition = next;
+						if (undo && history.undo.at(-1)?.draft.composition === next) move('undo');
+						else change({ composition: next });
 						statusMessage = undo ? 'Translation undone.' : 'Translation applied.';
 					}}
 				/>
@@ -942,10 +1017,13 @@
 					aria-label="Headline"
 					value={currentSlide.typography.headline}
 					oninput={(e) =>
-						updateCurrentSlide((s) => ({
-							...s,
-							typography: { ...s.typography, headline: e.currentTarget.value }
-						}))}
+						updateCurrentSlide(
+							(s) => ({
+								...s,
+								typography: { ...s.typography, headline: e.currentTarget.value }
+							}),
+							'headline'
+						)}
 					class="w-full rounded border border-neutral-800 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
 					placeholder="Headline"
 				/>
@@ -962,10 +1040,13 @@
 					aria-label="Subtitle"
 					value={currentSlide.typography.subtitle ?? ''}
 					oninput={(e) =>
-						updateCurrentSlide((s) => ({
-							...s,
-							typography: { ...s.typography, subtitle: e.currentTarget.value }
-						}))}
+						updateCurrentSlide(
+							(s) => ({
+								...s,
+								typography: { ...s.typography, subtitle: e.currentTarget.value }
+							}),
+							'subtitle'
+						)}
 					class="w-full rounded border border-neutral-800 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
 					placeholder="Subtitle"
 				/>
@@ -976,10 +1057,13 @@
 							type="color"
 							value={currentSlide.typography.fontColor}
 							oninput={(e) =>
-								updateCurrentSlide((s) => ({
-									...s,
-									typography: { ...s.typography, fontColor: e.currentTarget.value }
-								}))}
+								updateCurrentSlide(
+									(s) => ({
+										...s,
+										typography: { ...s.typography, fontColor: e.currentTarget.value }
+									}),
+									'fontColor'
+								)}
 							class="h-6 w-8 cursor-pointer rounded border border-neutral-700 bg-transparent"
 						/>
 					</label>
@@ -1052,10 +1136,13 @@
 						max="100"
 						value={currentSlide.background.noise ?? 0}
 						oninput={(e) =>
-							updateCurrentSlide((s) => ({
-								...s,
-								background: { ...s.background, noise: Number(e.currentTarget.value) }
-							}))}
+							updateCurrentSlide(
+								(s) => ({
+									...s,
+									background: { ...s.background, noise: Number(e.currentTarget.value) }
+								}),
+								'noise'
+							)}
 						class="mt-1 w-full accent-sky-500"
 					/>
 				</label>
@@ -1067,10 +1154,13 @@
 						max="100"
 						value={currentSlide.effects.glow}
 						oninput={(e) =>
-							updateCurrentSlide((s) => ({
-								...s,
-								effects: { ...s.effects, glow: Number(e.currentTarget.value) }
-							}))}
+							updateCurrentSlide(
+								(s) => ({
+									...s,
+									effects: { ...s.effects, glow: Number(e.currentTarget.value) }
+								}),
+								'glow'
+							)}
 						class="mt-1 w-full accent-sky-500"
 					/>
 				</label>
@@ -1144,7 +1234,11 @@
 								min={-Math.max(200, Math.abs(currentSlide.continuity.inset))}
 								max={Math.max(200, Math.abs(currentSlide.continuity.inset))}
 								value={currentSlide.continuity.inset}
-								oninput={(e) => updatePairedInset(Number(e.currentTarget.value))}
+								oninput={(e) =>
+									change(
+										{ composition: withPairedInset(composition, Number(e.currentTarget.value)) },
+										'inset'
+									)}
 								class="mt-1 w-full accent-emerald-500"
 							/>
 						</label>

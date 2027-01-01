@@ -28,6 +28,14 @@ On phones, the preview stays above the controls. Tablets place it beside them. U
 
 Browser exports need no server renderer. For the optional API and end-to-end tests, install Chromium separately or point `APPSHOT_CHROME_PATH` at an existing Chromium executable. In PowerShell, set `$env:APPSHOT_CHROME_PATH` before starting the app. The local renderer also checks the Playwright cache. Run it on loopback.
 
+## Undo and redo
+
+Use **Undo** and **Redo** in the slide list. Outside text fields, Ctrl or Command + Z undoes the last edit. Add Shift to redo. Ctrl + Y also works. While typing, the browser keeps its usual shortcuts.
+
+Undo restores deleted slides, paired seams, uploads, the selected device and translations. Successive inputs on one control within 900 ms combine into a single step. Changing selection alone leaves the history intact.
+
+History stays in this tab. It holds up to 30 edits and counts up to 32 MiB of changed image data URLs across both directions, including both versions of a replaced image. A larger edit clears history. Save a deck before replacing large pictures or switching projects. **Replace deck** and closing the page both clear history. Saved files contain only the current version.
+
 ## Review text across devices
 
 In the Edit panel, choose **Review text** beside Typography. The check uses
