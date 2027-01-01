@@ -1,5 +1,5 @@
 import type { Composition, Slide } from '../model/types';
-import { computeCoverCrop, computeSlideLayout, wrapTextLines, type SlideLayout } from './layout';
+import { computeCoverCrop, computeSlideLayout, wrapTextBlock, type SlideLayout } from './layout';
 import { getCachedNoiseRgba, NOISE_TILE_SIZE } from './noise';
 import { MAX_IMAGE_PIXELS } from './validate';
 import { dataUrlToBytes } from './png';
@@ -453,6 +453,45 @@ function drawPlaceholderScreen(
 	}
 }
 
+// Rendering and the text review use identical font settings and wrap decisions.
+export function measureTypography(
+	ctx: CanvasRenderingContext2D,
+	slide: Slide,
+	layout: SlideLayout
+) {
+	const { text } = layout;
+	const { headline, subtitle = '' } = slide.typography;
+	ctx.save();
+	try {
+		// Measure and wrap headline
+		const titleFont = `${slide.typography.fontWeight} ${text.headlineSize}px ${FONT_STACK}`;
+		ctx.font = titleFont;
+		const title = wrapTextBlock(
+			headline,
+			text.box.width,
+			text.headlineSize,
+			text.maxHeadlineLines,
+			(s) => ctx.measureText(s).width
+		);
+
+		// Measure and wrap subtitle
+		const subWeight = Math.max(400, slide.typography.fontWeight - 200);
+		const subFont = `${subWeight} ${text.subtitleSize}px ${FONT_STACK}`;
+		ctx.font = subFont;
+		const sub = wrapTextBlock(
+			subtitle,
+			text.box.width,
+			text.subtitleSize,
+			text.maxSubtitleLines,
+			(s) => ctx.measureText(s).width
+		);
+
+		return { title, sub, titleFont, subFont };
+	} finally {
+		ctx.restore();
+	}
+}
+
 function drawTypography(ctx: CanvasRenderingContext2D, slide: Slide, layout: SlideLayout): void {
 	const { text } = layout;
 	const headline = slide.typography.headline.trim();
@@ -464,27 +503,9 @@ function drawTypography(ctx: CanvasRenderingContext2D, slide: Slide, layout: Sli
 	ctx.textBaseline = 'top';
 	ctx.textAlign = text.align;
 
-	// Measure and wrap headline
-	ctx.font = `${slide.typography.fontWeight} ${text.headlineSize}px ${FONT_STACK}`;
-	const headlineLines = wrapTextLines(
-		headline,
-		text.box.width,
-		text.headlineSize,
-		text.maxHeadlineLines,
-		(s) => ctx.measureText(s).width
-	);
-
-	// Measure and wrap subtitle
-	const subWeight = Math.max(400, slide.typography.fontWeight - 200);
-	ctx.font = `${subWeight} ${text.subtitleSize}px ${FONT_STACK}`;
-	const subtitleLines = wrapTextLines(
-		subtitle,
-		text.box.width,
-		text.subtitleSize,
-		text.maxSubtitleLines,
-		(s) => ctx.measureText(s).width
-	);
-
+	const { title, sub, titleFont, subFont } = measureTypography(ctx, slide, layout);
+	const headlineLines = title.lines;
+	const subtitleLines = sub.lines;
 	const totalHeadlineH = headlineLines.length * text.headlineLineHeight;
 	const totalSubtitleH = subtitleLines.length * text.subtitleLineHeight;
 	const gap = headlineLines.length > 0 && subtitleLines.length > 0 ? text.headlineGap : 0;
@@ -497,7 +518,7 @@ function drawTypography(ctx: CanvasRenderingContext2D, slide: Slide, layout: Sli
 	let cursorY = startY;
 
 	if (headlineLines.length > 0) {
-		ctx.font = `${slide.typography.fontWeight} ${text.headlineSize}px ${FONT_STACK}`;
+		ctx.font = titleFont;
 		ctx.globalAlpha = 1;
 		for (const line of headlineLines) {
 			ctx.fillText(line, anchorX, cursorY);
@@ -507,7 +528,7 @@ function drawTypography(ctx: CanvasRenderingContext2D, slide: Slide, layout: Sli
 	}
 
 	if (subtitleLines.length > 0) {
-		ctx.font = `${subWeight} ${text.subtitleSize}px ${FONT_STACK}`;
+		ctx.font = subFont;
 		ctx.globalAlpha = 0.82;
 		for (const line of subtitleLines) {
 			ctx.fillText(line, anchorX, cursorY);

@@ -127,19 +127,35 @@ export function wrapTextLines(
 	maxLines: number,
 	measureWidth?: (candidate: string) => number
 ): string[] {
+	return wrapTextBlock(text, maxWidth, fontSize, maxLines, measureWidth).lines;
+}
+
+export interface WrappedText {
+	lines: string[];
+	truncated: boolean;
+}
+
+// Track truncation at the point it happens. A user may type a literal ellipsis.
+export function wrapTextBlock(
+	text: string,
+	maxWidth: number,
+	fontSize: number,
+	maxLines: number,
+	measureWidth?: (candidate: string) => number
+): WrappedText {
 	const cleaned = text.trim().replace(/\s+/g, ' ');
-	if (!cleaned || maxLines <= 0 || maxWidth <= 0) return [];
+	if (!cleaned || maxLines <= 0 || maxWidth <= 0) return { lines: [], truncated: !!cleaned };
 
 	const measure = measureWidth ?? ((s: string) => s.length * fontSize * 0.56);
 	const lines: string[] = [];
 	let current = '';
 	const graphemes = (word: string) => Array.from(segmenter.segment(word), (part) => part.segment);
 
-	function truncate(): string[] {
+	function truncate(): WrappedText {
 		const tail = graphemes(current);
 		while (tail.length && measure(tail.join('') + '…') > maxWidth) tail.pop();
 		if (measure('…') <= maxWidth) lines.push(tail.join('').trimEnd() + '…');
-		return lines;
+		return { lines, truncated: true };
 	}
 
 	for (const word of cleaned.split(' ')) {
@@ -168,7 +184,7 @@ export function wrapTextLines(
 		}
 	}
 	if (current) lines.push(current);
-	return lines;
+	return { lines, truncated: false };
 }
 
 const segmenter = new Intl.Segmenter('und', { granularity: 'grapheme' });
