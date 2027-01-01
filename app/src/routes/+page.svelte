@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { checkRasterHeader, readDeck, saveDeck, type Draft } from '#lib/deck.js';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
+	import TextReview from '#lib/components/TextReview.svelte';
 	import SlideCanvas from '#lib/components/SlideCanvas.svelte';
 	import { ZipWriter, pngFilename } from '#lib/export/index.js';
 	import {
@@ -874,7 +875,22 @@
 
 			<!-- Typography -->
 			<section class="typography space-y-2">
-				<h3 class="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Typography</h3>
+				<TextReview
+					{composition}
+					{selectedIndex}
+					disabled={exportDisabled}
+					download={triggerDownload}
+					onedit={async (index, field) => {
+						selectedIndex = index;
+						panel = 'Edit';
+						await tick();
+						document.getElementById(field)?.focus();
+					}}
+					onapply={(next, undo) => {
+						composition = next;
+						statusMessage = undo ? 'Translation undone.' : 'Translation applied.';
+					}}
+				/>
 				<div class="flex justify-between text-xs text-neutral-300">
 					<label for="headline">Headline</label>
 					<span class="text-neutral-400">

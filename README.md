@@ -20,6 +20,33 @@ On phones, the preview stays above the controls. Tablets place it beside them. U
 
 Browser exports need no server renderer. For the optional API and end-to-end tests, install Chromium separately or point `APPSHOT_CHROME_PATH` at an existing Chromium executable. In PowerShell, set `$env:APPSHOT_CHROME_PATH` before starting the app. The local renderer also checks the Playwright cache. Run it on loopback.
 
+## Review text across devices
+
+In the Edit panel, choose **Review text** beside Typography. The check uses
+the renderer’s actual font sizes, wrapping rules and available width for each
+slide on both phone sizes and the tablet. It lists any shortened headline or
+subtitle with the affected devices. **Edit slide** jumps to the relevant field.
+You can still export if you prefer the shorter version. A typed ellipsis alone
+does not trigger a warning. Another machine may have different fonts.
+
+To make a second language version without sending images to a translator,
+
+1. Save your original deck. In **Review text**, choose **Save template**.
+2. In the UTF-8 JSON file, edit only the two strings inside each `translation`
+   object. Keep the slide IDs and `source` intact. Work from the original
+   template for each language. A template includes text and IDs, which can
+   still be private.
+3. Choose **Preview translation** on the original deck and open the edited
+   file. Check changed slides and warnings. An outdated source, duplicate ID,
+   invalid field or missing slide stops the whole import. A file must fit
+   within 192 KiB and each field in a single line of up to 240 UTF-16 units.
+4. **Apply translation** updates text only. **Undo translation** is available
+   until the next deck edit. Save the new deck under a different name, then
+   export the device sizes you want.
+
+Text review and template import work locally. Neither starts a render request
+on the server.
+
 ## Save and reopen an editable deck
 
 Choose **Slides → Save deck** to download `screenshots.appshot.json`. Use **Open deck** in the same panel after a restart, then confirm **Replace deck**. Cancel or press Escape to keep your current draft. Appshot checks the file and decodes its images before enabling replacement. Edits stay in memory until you save. There is no autosave.
