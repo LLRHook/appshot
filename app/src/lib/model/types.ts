@@ -2,12 +2,7 @@ import type { DeviceId } from './devices';
 
 export type FrameStyle = 'bezel' | 'clay' | 'wireframe' | 'none';
 export type LayoutId =
-	| 'text-above'
-	| 'text-below'
-	| 'text-left'
-	| 'text-right'
-	| 'centered'
-	| 'split';
+	'text-above' | 'text-below' | 'text-left' | 'text-right' | 'centered' | 'split';
 export type BackgroundKind = 'solid' | 'linear' | 'radial' | 'mesh';
 
 export interface Background {
