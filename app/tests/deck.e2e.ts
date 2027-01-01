@@ -275,3 +275,32 @@ test('a Studio copy has one portable asset per ID and identifies itself on reope
 			copy.assets[copy.slides[0].variants[copy.targets[0]].source.asset].url
 	).toBe(true);
 });
+
+test('a custom ribbon ID stays in the loaded deck without changing the next sample', async ({
+	page
+}) => {
+	await page.goto('/');
+	const original: Draft = JSON.parse((await download(page, 'Save deck')).toString());
+	const [a, b, c] = original.composition.slides;
+	const id = a.continuity.outgoing!.id;
+	delete a.continuity.outgoing;
+	delete b.continuity.incoming;
+	const last = c.primaryImage!.id;
+	c.primaryImage!.id = id;
+	original.images[id] = original.images[last];
+	delete original.images[last];
+	await choose(page, Buffer.from(JSON.stringify(original)));
+	await button(page, 'Replace deck').click();
+	await button(page, 'Link Slide 1 ↔ 2').click();
+	const changed: Draft = JSON.parse((await download(page, 'Save deck')).toString());
+	expect(changed.composition.slides[0].continuity.outgoing!.id).not.toBe(id);
+	expect(changed.images[id]).toBe(original.images[id]);
+
+	await button(page, 'Synthetic Demo').click();
+	await button(page, 'Replace deck').click();
+	await button(page, 'Unlink Slide 1 ↔ 2').click();
+	await button(page, 'Link Slide 1 ↔ 2').click();
+	const reset: Draft = JSON.parse((await download(page, 'Save deck')).toString());
+	expect(reset.composition.slides[0].continuity.outgoing!.id).toBe(id);
+	expect(reset.images[id]).not.toBe(original.images[id]);
+});

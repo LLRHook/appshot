@@ -130,27 +130,9 @@ function makeChunk(type: string, data: Uint8Array): Uint8Array {
 	return out;
 }
 
-/**
- * Encodes an RGBA pixel buffer into a standards-compliant, 100% deterministic
- * uncompressed zlib-stored PNG (zero external dependencies, works in Node & browser).
- */
-export function encodeRgbaToPng(width: number, height: number, rgba: Uint8Array): Uint8Array {
-	if (width <= 0 || height <= 0 || !Number.isInteger(width) || !Number.isInteger(height)) {
-		throw new Error('PNG dimensions must be positive integers');
-	}
-	if (rgba.length !== width * height * 4) {
-		throw new Error('RGBA buffer length does not match width * height * 4');
-	}
+export type Deflater = (rows: Uint8Array) => Uint8Array;
 
-	// Build raw scanlines with filter byte 0 (None) per row
-	const stride = width * 4;
-	const raw = new Uint8Array(height * (stride + 1));
-	for (let y = 0; y < height; y++) {
-		const rowOffset = y * (stride + 1);
-		raw[rowOffset] = 0;
-		raw.set(rgba.subarray(y * stride, (y + 1) * stride), rowOffset + 1);
-	}
-
+function storeRows(raw: Uint8Array): Uint8Array {
 	// Wrap raw scanlines in valid zlib stream with stored (non-compressed) deflate blocks
 	const maxBlock = 65535;
 	const blockCount = Math.max(1, Math.ceil(raw.length / maxBlock));
@@ -174,7 +156,33 @@ export function encodeRgbaToPng(width: number, height: number, rgba: Uint8Array)
 		rPos += len;
 	}
 	writeUint32BE(zlibBytes, zPos, adler32(raw));
+	return zlibBytes;
+}
 
+/** Deterministic RGBA PNG. A build may supply compression for static artwork. */
+export function encodeRgbaToPng(
+	width: number,
+	height: number,
+	rgba: Uint8Array,
+	deflate: Deflater = storeRows
+): Uint8Array {
+	if (width <= 0 || height <= 0 || !Number.isInteger(width) || !Number.isInteger(height)) {
+		throw new Error('PNG dimensions must be positive integers');
+	}
+	if (rgba.length !== width * height * 4) {
+		throw new Error('RGBA buffer length does not match width * height * 4');
+	}
+
+	// Build raw scanlines with filter byte 0 (None) per row
+	const stride = width * 4;
+	const raw = new Uint8Array(height * (stride + 1));
+	for (let y = 0; y < height; y++) {
+		const rowOffset = y * (stride + 1);
+		raw[rowOffset] = 0;
+		raw.set(rgba.subarray(y * stride, (y + 1) * stride), rowOffset + 1);
+	}
+
+	const zlibBytes = deflate(raw);
 	const ihdrData = new Uint8Array(13);
 	writeUint32BE(ihdrData, 0, width);
 	writeUint32BE(ihdrData, 4, height);

@@ -2,6 +2,14 @@
 
 Local-first App Store screenshot generator built with Svelte 5, SvelteKit, Tailwind CSS v4, and TypeScript. Customize slides, pair panoramic continuity seams across adjacent screenshots, preview at exact App Store aspect ratios, and export pixel-exact PNGs or multi-device ZIP archives offline.
 
+## One-file editor
+
+In `app`, run `npm run portable` after installing the packages. Open **build/Appshot.html** directly. You can copy it onto a computer without Node or a web server. It uses the same Svelte editor, translation tools, PNG renderer, Studio copy and ZIP downloads as the regular build. The server export is available in the web version only.
+
+Try **Review text** to edit a translation, then **Save deck**. Open the resulting file in either editor. A saved deck includes the full source images. Review them before sharing. Opening the offline editor does not load a previous session.
+
+[Vite’s build API](https://vite.dev/guide/api-javascript.html) bundles the page, styles and [dependency notices](https://vite.dev/config/build-options.html#build-license). The four starter pictures are compressed once with [Node’s zlib](https://nodejs.org/api/zlib.html#zlibdeflatesyncbuffer-options) at build time. Starting a session, changing a sample screen and linking a seam reuse them. Existing project images are preserved without recompression.
+
 ## Quick Start
 
 Use Node.js 24. SvelteKit 3 configuration lives in `app/vite.config.ts`. The lockfile pins both the production renderer (`playwright-core`) and the test runner to 1.66.1. The install does not download browsers.

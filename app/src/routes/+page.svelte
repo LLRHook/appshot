@@ -20,8 +20,6 @@
 		adaptCompositionToDevice,
 		createSyntheticDemoBundle,
 		extractCanvasPngBytes,
-		generateSyntheticAppScreen,
-		generateSyntheticSeamRibbon,
 		ImageDecodeCache,
 		isSafeImageDataUrl,
 		MAX_IMAGE_DATA_URL_BYTES,
@@ -36,7 +34,9 @@
 	} from '#lib/render/index.js';
 	import { computeSeamGeometry } from '#lib/stitch/index.js';
 
-	const demo = createSyntheticDemoBundle();
+	const presets = __APPSHOT_ART__;
+	const demo = createSyntheticDemoBundle(presets);
+	const portable = __APPSHOT_PORTABLE__;
 	const sharedImageCache = new ImageDecodeCache(24);
 
 	let composition = $state.raw<Composition>(demo.composition);
@@ -211,7 +211,7 @@
 	function applySyntheticScreen(theme: SyntheticScreenTheme): void {
 		cancelUpload(currentSlide.id);
 		try {
-			const asset = generateSyntheticAppScreen(theme, 390, 844);
+			const asset = presets[theme];
 			setScreen(currentSlide.id, asset.ref, asset.dataUrl);
 			statusMessage = 'Applied synthetic ' + theme + ' screen';
 		} catch (error) {
@@ -291,8 +291,8 @@
 			images = selectImages(composition, images);
 			statusMessage = `Unlinked seam between slide ${selectedIndex + 1} and ${selectedIndex + 2}`;
 		} else {
-			const ribbon = generateSyntheticSeamRibbon(640, 360);
-			ribbon.ref = availableRef(ribbon.ref, ribbon.dataUrl);
+			const { ref, dataUrl } = presets.ribbon;
+			const ribbon = { ref: availableRef(ref, dataUrl), dataUrl };
 			const assets = validateImagesMap({ ...images, [ribbon.ref.id]: ribbon.dataUrl });
 			if (!assets.ok) {
 				statusMessage = assets.error;
@@ -385,7 +385,7 @@
 			};
 			let blob: Blob;
 			let name = filename;
-			if (kind === 'server') {
+			if (!__APPSHOT_PORTABLE__ && kind === 'server') {
 				const payload = validateRenderRequest({
 					composition: deck,
 					slideIndex: index,
@@ -570,6 +570,9 @@
 	>
 		<div class="brand flex items-center gap-3">
 			<span class="text-lg font-semibold tracking-tight text-white">Appshot</span>
+			{#if portable}<span class="sr-only text-xs font-medium text-sky-200 sm:not-sr-only">
+					Offline editor
+				</span>{/if}
 			<span
 				class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300"
 			>
@@ -623,15 +626,17 @@
 			>
 				Export PNG
 			</button>
-			<button
-				type="button"
-				disabled={exportDisabled}
-				onclick={() => exportDeck('server')}
-				data-testid="export-server-png"
-				class="rounded-md border border-sky-400/50 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
-			>
-				Export via /api/render
-			</button>
+			{#if !portable}
+				<button
+					type="button"
+					disabled={exportDisabled}
+					onclick={() => exportDeck('server')}
+					data-testid="export-server-png"
+					class="rounded-md border border-sky-400/50 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
+				>
+					Export via /api/render
+				</button>
+			{/if}
 			<button
 				type="button"
 				disabled={exportDisabled}

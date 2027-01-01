@@ -6,6 +6,7 @@
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
+		"portable": "node scripts/portable.mjs",
 		"preview": "vite preview",
 		"prepare": "node -e \"if (process.env.NODE_ENV !== 'production') require('node:child_process').execSync('svelte-kit sync', { stdio: 'inherit' })\"",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",

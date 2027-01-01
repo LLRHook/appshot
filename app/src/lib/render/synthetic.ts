@@ -1,5 +1,5 @@
 import type { Composition, ImageRef, Slide } from '../model/types';
-import { bytesToBase64, encodeRgbaToPng } from './png';
+import { bytesToBase64, encodeRgbaToPng, type Deflater } from './png.ts';
 
 export type SyntheticScreenTheme = 'focusflow' | 'pulsetrack' | 'notecraft';
 
@@ -61,7 +61,8 @@ function fillRect(
 export function generateSyntheticAppScreen(
 	theme: SyntheticScreenTheme,
 	width = 390,
-	height = 844
+	height = 844,
+	deflate?: Deflater
 ): SyntheticAsset {
 	const rgba = new Uint8Array(width * height * 4);
 	const palettes: Record<
@@ -211,7 +212,7 @@ export function generateSyntheticAppScreen(
 		fillRect(rgba, width, height, tx, Math.round(height * 0.935), 24, 24, ...col);
 	}
 
-	const pngBytes = encodeRgbaToPng(width, height, rgba);
+	const pngBytes = encodeRgbaToPng(width, height, rgba, deflate);
 	const dataUrl = `data:image/png;base64,${bytesToBase64(pngBytes)}`;
 	const id = `synthetic-${theme}-${width}x${height}`;
 
@@ -231,7 +232,11 @@ export function generateSyntheticAppScreen(
  * slides. Distinct horizontal color bands cross the exact center seam so automated
  * pixel verification can confirm zero vertical or horizontal seam drift.
  */
-export function generateSyntheticSeamRibbon(width = 640, height = 360): SyntheticAsset {
+export function generateSyntheticSeamRibbon(
+	width = 640,
+	height = 360,
+	deflate?: Deflater
+): SyntheticAsset {
 	const rgba = new Uint8Array(width * height * 4);
 	const bands: Array<[number, number, number]> = [
 		[56, 189, 248],
@@ -256,7 +261,7 @@ export function generateSyntheticSeamRibbon(width = 640, height = 360): Syntheti
 		}
 	}
 
-	const pngBytes = encodeRgbaToPng(width, height, rgba);
+	const pngBytes = encodeRgbaToPng(width, height, rgba, deflate);
 	const dataUrl = `data:image/png;base64,${bytesToBase64(pngBytes)}`;
 	const id = `synthetic-seam-${width}x${height}`;
 
@@ -276,11 +281,19 @@ export interface SyntheticDemoBundle {
 	images: Record<string, string>;
 }
 
-export function createSyntheticDemoBundle(): SyntheticDemoBundle {
-	const focus = generateSyntheticAppScreen('focusflow', 390, 844);
-	const pulse = generateSyntheticAppScreen('pulsetrack', 390, 844);
-	const notes = generateSyntheticAppScreen('notecraft', 390, 844);
-	const seamRibbon = generateSyntheticSeamRibbon(640, 360);
+export type DemoArtwork = Record<SyntheticScreenTheme | 'ribbon', SyntheticAsset>;
+
+export function generateDemoArtwork(deflate?: Deflater): DemoArtwork {
+	return {
+		focusflow: generateSyntheticAppScreen('focusflow', 390, 844, deflate),
+		pulsetrack: generateSyntheticAppScreen('pulsetrack', 390, 844, deflate),
+		notecraft: generateSyntheticAppScreen('notecraft', 390, 844, deflate),
+		ribbon: generateSyntheticSeamRibbon(640, 360, deflate)
+	};
+}
+
+export function createSyntheticDemoBundle(artwork = generateDemoArtwork()): SyntheticDemoBundle {
+	const { focusflow: focus, pulsetrack: pulse, notecraft: notes, ribbon: seamRibbon } = artwork;
 
 	const slides: Slide[] = [
 		{

@@ -3,6 +3,7 @@
 	"include": ["src", "tests", "*"],
 	"exclude": ["node_modules", ".svelte-kit", "build", "test-results"],
 	"compilerOptions": {
+		"allowImportingTsExtensions": true,
 		"strict": true,
 		"checkJs": true,
 		"skipLibCheck": true
