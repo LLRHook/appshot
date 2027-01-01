@@ -16,9 +16,17 @@ Open `http://localhost:5173` — edit the built-in synthetic demo deck or load l
 
 On phones, the preview stays above the controls. Tablets place it beside them. Use **Slides** to select a screenshot, **Edit** to scroll through its settings, and **Export** to choose PNG or ZIP. The desktop editor keeps both sidebars open.
 
-**Export PNG** saves the selected slide in single or strip view. ZIP exports capture the whole deck when clicked, so you can keep editing. Cancel stops a local export before download. Changes are held in memory until you reload or reset the demo.
+**Export PNG** saves the selected slide in single or strip view. ZIP exports capture the whole deck when clicked, so you can keep editing. Cancel stops a local export before download.
 
 Browser exports need no server renderer. For the optional API and end-to-end tests, install Chromium separately or point `APPSHOT_CHROME_PATH` at an existing Chromium executable. In PowerShell, set `$env:APPSHOT_CHROME_PATH` before starting the app. The local renderer also checks the Playwright cache. Run it on loopback.
+
+## Save and reopen an editable deck
+
+Choose **Slides → Save deck** to download `screenshots.appshot.json`. Use **Open deck** in the same panel after a restart, then confirm **Replace deck**. Cancel or press Escape to keep your current draft. Appshot checks the file and decodes its images before enabling replacement. Edits stay in memory until you save. There is no autosave.
+
+The v1 JSON file contains `format: "appshot"`, `version: 1`, the selected slide index (zero-based `selectedIndex`), the full `composition` and an `images` map keyed by asset ID. This preserves copy, device, layout, effects, linked seams and their positions. The file includes the original image data, which may contain metadata. Keep it private. Opening and saving use local files only.
+
+Files are limited to 65 MiB of UTF-8 JSON and the image and slide budgets below. Use embedded PNG, JPEG or WebP images. Unsupported versions, external paths, extra fields, missing or unreadable assets and inconsistent links leave your current work in place. PNG and ZIP downloads are finished artwork. Keep the editable file for future releases.
 
 ## Rendering & Export Architecture
 

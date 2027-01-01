@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { checkRasterHeader, readDeck, saveDeck, type Draft } from '#lib/deck.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { onDestroy } from 'svelte';
 	import SlideCanvas from '#lib/components/SlideCanvas.svelte';
@@ -46,6 +47,11 @@
 	let nextSlideNumber = demo.composition.slides.length + 1;
 	let uploadSequence = 0;
 	let fileInput: HTMLInputElement;
+	let deckInput: HTMLInputElement;
+	let replaceDialog: HTMLDialogElement;
+	let replacement = $state.raw<Draft | null>(null);
+	let opening: AbortController | undefined;
+	let fileNotice = $state('');
 	let strip = $state<HTMLDivElement>();
 	$effect(() => {
 		const container = strip;
@@ -72,6 +78,7 @@
 
 	onDestroy(() => {
 		activeExport?.abort();
+		opening?.abort();
 		pendingUploads.clear();
 		sharedImageCache.clear();
 	});
@@ -128,6 +135,8 @@
 
 	function addSlide(): void {
 		if (composition.slides.length >= MAX_SLIDES_PER_COMPOSITION) return;
+		while (composition.slides.some((slide) => slide.id === 'slide-' + nextSlideNumber))
+			nextSlideNumber++;
 		const n = nextSlideNumber++;
 		const newSlide: Slide = {
 			id: `slide-${n}`,
@@ -173,7 +182,16 @@
 		pendingUploads.delete(id);
 	}
 
-	function setScreen(target: string, ref: ImageRef, dataUrl: string) {
+	// Imported IDs can overlap both the upload counter and generated sample names.
+	function availableRef(ref: ImageRef, dataUrl: string): ImageRef {
+		let id = ref.id;
+		let suffix = 1;
+		while (Object.hasOwn(images, id) && images[id] !== dataUrl) id = ref.id + '-' + suffix++;
+		return { ...ref, id };
+	}
+
+	function setScreen(target: string, source: ImageRef, dataUrl: string) {
+		const ref = availableRef(source, dataUrl);
 		const next = {
 			...composition,
 			slides: composition.slides.map((s) => (s.id === target ? { ...s, primaryImage: ref } : s))
@@ -220,6 +238,7 @@
 			});
 			if (pendingUploads.get(target) !== token) return;
 			if (!isSafeImageDataUrl(dataUrl)) throw new Error('Invalid image');
+			checkRasterHeader(dataUrl);
 			const img = new Image();
 			img.src = dataUrl;
 			await img.decode().catch(() => {
@@ -269,6 +288,7 @@
 			statusMessage = `Unlinked seam between slide ${selectedIndex + 1} and ${selectedIndex + 2}`;
 		} else {
 			const ribbon = generateSyntheticSeamRibbon(640, 360);
+			ribbon.ref = availableRef(ribbon.ref, ribbon.dataUrl);
 			const assets = validateImagesMap({ ...images, [ribbon.ref.id]: ribbon.dataUrl });
 			if (!assets.ok) {
 				statusMessage = assets.error;
@@ -423,13 +443,57 @@
 		}
 	}
 
-	function resetDemo(): void {
-		pendingUploads.clear();
+	function downloadDraft() {
+		if (exportDisabled) return;
+		try {
+			triggerDownload(saveDeck({ composition, images, selectedIndex }), 'screenshots.appshot.json');
+			fileNotice = 'Deck download started.';
+		} catch (error) {
+			fileNotice =
+				'Save failed: ' + (error instanceof Error ? error.message : 'Could not save deck.');
+		}
+	}
 
-		composition = demo.composition;
-		images = demo.images;
-		selectedIndex = 0;
-		statusMessage = 'Loaded 3-slide synthetic demo deck with paired continuity seam';
+	async function openDraft() {
+		const file = deckInput.files?.[0];
+		deckInput.value = '';
+		if (!file || exportDisabled) return;
+		const controller = new AbortController();
+		opening = controller;
+		replacement = null;
+		replaceDialog.showModal();
+		try {
+			const draft = await readDeck(file, controller.signal);
+			if (!controller.signal.aborted) replacement = draft;
+		} catch (error) {
+			if (controller.signal.aborted) return;
+			closeDialog();
+			fileNotice = 'Open failed: ' + (error instanceof Error ? error.message : 'Invalid deck.');
+		}
+	}
+
+	function resetDemo() {
+		replacement = { composition: demo.composition, images: demo.images, selectedIndex: 0 };
+		replaceDialog.showModal();
+	}
+
+	function closeDialog() {
+		replaceDialog.close();
+		opening?.abort();
+		opening = undefined;
+		replacement = null;
+	}
+
+	function replaceDraft() {
+		if (!replacement) return;
+		pendingUploads.clear();
+		sharedImageCache.clear();
+		composition = replacement.composition;
+		images = replacement.images;
+		selectedIndex = replacement.selectedIndex;
+		statusMessage = composition === demo.composition ? 'Loaded synthetic demo.' : 'Ready';
+		fileNotice = composition === demo.composition ? '' : 'Opened Appshot v1 deck.';
+		closeDialog();
 	}
 
 	function setBgColor(idx: number, value: string): void {
@@ -446,6 +510,45 @@
 </svelte:head>
 
 <div class="studio flex min-h-screen flex-col bg-neutral-950 text-neutral-100">
+	<dialog
+		bind:this={replaceDialog}
+		oncancel={closeDialog}
+		aria-labelledby="open-title"
+		aria-describedby="open-description"
+		class="m-auto w-[min(23rem,90vw)] rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-neutral-100 shadow-xl backdrop:bg-black/70"
+	>
+		<h2 id="open-title" class="font-semibold">Replace current deck?</h2>
+		<p id="open-description" class="mt-2 text-sm text-neutral-300">
+			Unsaved changes will be lost. Cancel to save a copy first.
+		</p>
+		<p aria-live="polite" class="mt-3 text-sm text-sky-200">
+			{#if replacement}
+				{replacement.composition === demo.composition ? 'Synthetic demo' : 'Appshot v1'} · {replacement
+					.composition.slides.length}
+				{replacement.composition.slides.length === 1 ? 'slide' : 'slides'}
+			{:else}
+				Checking deck and images…
+			{/if}
+		</p>
+		<div class="mt-5 flex justify-end gap-3 text-sm font-medium">
+			<button
+				type="button"
+				class="rounded-md border border-neutral-600 px-3 py-2 hover:bg-neutral-800"
+				onclick={closeDialog}
+			>
+				Cancel
+			</button>
+			<button
+				type="button"
+				disabled={!replacement}
+				class="rounded-md bg-sky-400 px-3 py-2 text-neutral-950 hover:bg-sky-300 disabled:opacity-50"
+				onclick={replaceDraft}
+			>
+				Replace deck
+			</button>
+		</div>
+	</dialog>
+
 	<!-- Top Toolbar -->
 	<header
 		class="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 bg-neutral-900/80 px-5 py-3 backdrop-blur"
@@ -565,6 +668,34 @@
 				</button>
 			</div>
 
+			<div class="mb-3 grid grid-cols-2 gap-2 text-xs font-medium">
+				<input
+					hidden
+					type="file"
+					bind:this={deckInput}
+					accept=".appshot.json,.json,application/json"
+					aria-label="Deck file"
+					onchange={openDraft}
+				/>
+				<button
+					type="button"
+					disabled={exportDisabled}
+					onclick={() => deckInput.click()}
+					class="rounded-md border border-neutral-700 bg-neutral-800 py-2 hover:bg-neutral-700 disabled:opacity-50"
+				>
+					Open deck
+				</button>
+				<button
+					type="button"
+					disabled={exportDisabled}
+					onclick={downloadDraft}
+					class="rounded-md border border-sky-400/40 bg-sky-500/10 py-2 text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+				>
+					Save deck
+				</button>
+			</div>
+
+			<p role="status" class="mb-3 text-xs text-neutral-300 empty:hidden">{fileNotice}</p>
 			<div class="space-y-2">
 				{#each composition.slides as slide, idx (slide.id)}
 					<div
