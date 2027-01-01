@@ -50,6 +50,7 @@
 	let nextSlideNumber = demo.composition.slides.length + 1;
 	let uploadSequence = 0;
 	let fileInput: HTMLInputElement;
+	let seamInput = $state<HTMLInputElement>();
 	let deckInput: HTMLInputElement;
 	let replaceDialog: HTMLDialogElement;
 	let replacement = $state.raw<Draft | null>(null);
@@ -223,6 +224,7 @@
 		if (composition.slides.length <= 1) return;
 		const removed = composition.slides[index];
 		cancelUpload(removed.id);
+		cancelUpload(seamKey(removed.id));
 		const nextSlides = composition.slides
 			.filter((_, idx) => idx !== index)
 			.map((slide, idx) => {
@@ -241,6 +243,9 @@
 		});
 		statusMessage = 'Removed slide ' + (index + 1);
 	}
+
+	// A slide can wait for its own screenshot and for a seam image at once.
+	const seamKey = (id: string) => id + '/seam';
 
 	function cancelUpload(id: string) {
 		pendingUploads.delete(id);
@@ -278,16 +283,20 @@
 		}
 	}
 
-	async function handleLocalFileUpload(event: Event): Promise<void> {
+	// Resolves to nothing when a newer upload or a deletion replaced this one.
+	async function loadUpload(
+		event: Event,
+		key: string,
+		place: (ref: ImageRef, url: string) => void
+	) {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		if (!file) return;
 		input.value = '';
-		const target = currentSlide.id;
 		const token = ++uploadSequence;
-		pendingUploads.set(target, token);
+		pendingUploads.set(key, token);
 
-		statusMessage = 'Loading screenshot…';
+		statusMessage = 'Loading image…';
 		try {
 			if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
 				throw new Error('Choose a PNG, JPEG or WebP image');
@@ -299,7 +308,7 @@
 				reader.onerror = reader.onabort = () => reject(new Error('Could not read the file'));
 				reader.readAsDataURL(file);
 			});
-			if (pendingUploads.get(target) !== token) return;
+			if (pendingUploads.get(key) !== token) return;
 			if (!isSafeImageDataUrl(dataUrl)) throw new Error('Invalid image');
 			checkRasterHeader(dataUrl);
 			const img = new Image();
@@ -307,23 +316,59 @@
 			await img.decode().catch(() => {
 				throw new Error('Could not decode image');
 			});
-			if (pendingUploads.get(target) !== token) return;
+			if (pendingUploads.get(key) !== token) return;
 			const { naturalWidth, naturalHeight } = img;
-			setScreen(
-				target,
-				{ id: 'upload-' + token, blobUrl: '', naturalWidth, naturalHeight },
-				dataUrl
-			);
-			const position = composition.slides.findIndex((s) => s.id === target) + 1;
-			statusMessage =
-				'Loaded local image on slide ' + position + ' (' + naturalWidth + '×' + naturalHeight + ')';
+			place({ id: 'upload-' + token, blobUrl: '', naturalWidth, naturalHeight }, dataUrl);
+			statusMessage += ' (' + naturalWidth + '×' + naturalHeight + ')';
 		} catch (error) {
-			if (pendingUploads.get(target) === token)
+			if (pendingUploads.get(key) === token)
 				statusMessage =
 					'Upload failed: ' + (error instanceof Error ? error.message : String(error));
 		} finally {
-			if (pendingUploads.get(target) === token) cancelUpload(target);
+			if (pendingUploads.get(key) === token) cancelUpload(key);
 		}
+	}
+
+	function handleLocalFileUpload(event: Event) {
+		const target = currentSlide.id;
+		return loadUpload(event, target, (ref, dataUrl) => {
+			setScreen(target, ref, dataUrl);
+			const position = composition.slides.findIndex((s) => s.id === target) + 1;
+			statusMessage = 'Loaded local image on slide ' + position;
+		});
+	}
+
+	function handleSeamUpload(event: Event) {
+		const left = currentSlide.id;
+		const right = composition.slides[selectedIndex + 1]?.id;
+		return loadUpload(event, seamKey(left), (ref, dataUrl) => {
+			const index = composition.slides.findIndex((s) => s.id === left);
+			if (index < 0 || !right || composition.slides[index + 1]?.id !== right)
+				throw new Error('The slides beside this seam changed');
+			linkSeam(index, ref, dataUrl);
+		});
+	}
+
+	// One image spans the join. It keeps its own pixel size on both slides.
+	function linkSeam(index: number, source: ImageRef, dataUrl: string) {
+		const ref = availableRef(source, dataUrl);
+		const { inset } = composition.slides[index].continuity;
+		const next: Composition = {
+			...composition,
+			continuityMode: 'paired',
+			slides: composition.slides.map((s, idx) => {
+				if (idx === index) return { ...s, continuity: { ...s.continuity, outgoing: ref, inset } };
+				if (idx === index + 1)
+					return { ...s, continuity: { ...s.continuity, incoming: ref, inset } };
+				return s;
+			})
+		};
+		const checked = validateComposition(next);
+		if (!checked.ok) throw new Error(checked.error);
+		const assets = validateImagesMap(selectImages(next, { ...images, [ref.id]: dataUrl }));
+		if (!assets.ok) throw new Error(assets.error);
+		change({ images: assets.value, composition: withPairedInset(checked.value, inset, index) });
+		statusMessage = `Linked continuity seam across slides ${index + 1}–${index + 2}`;
 	}
 
 	function toggleSeamWithNext(): void {
@@ -351,44 +396,22 @@
 			statusMessage = `Unlinked seam between slide ${selectedIndex + 1} and ${selectedIndex + 2}`;
 		} else {
 			const { ref, dataUrl } = presets.ribbon;
-			const ribbon = { ref: availableRef(ref, dataUrl), dataUrl };
-			const assets = validateImagesMap({ ...images, [ribbon.ref.id]: ribbon.dataUrl });
-			if (!assets.ok) {
-				statusMessage = assets.error;
-				return;
+			try {
+				linkSeam(selectedIndex, ref, dataUrl);
+			} catch (error) {
+				statusMessage = error instanceof Error ? error.message : String(error);
 			}
-			const inset = left.continuity.inset;
-			const next: Composition = {
-				...composition,
-				continuityMode: 'paired',
-				slides: composition.slides.map((s, idx) => {
-					if (idx === selectedIndex) {
-						return { ...s, continuity: { ...s.continuity, outgoing: ribbon.ref, inset } };
-					}
-					if (idx === selectedIndex + 1) {
-						return { ...s, continuity: { ...s.continuity, incoming: ribbon.ref, inset } };
-					}
-					return s;
-				})
-			};
-			const checked = validateComposition(next);
-			if (!checked.ok) {
-				statusMessage = checked.error;
-				return;
-			}
-			change({ images: assets.value, composition: withPairedInset(checked.value, inset) });
-			statusMessage = `Linked continuity seam across slides ${selectedIndex + 1}–${selectedIndex + 2}`;
 		}
 	}
 
-	function withPairedInset(base: Composition, inset: number): Composition {
+	function withPairedInset(base: Composition, inset: number, at = selectedIndex): Composition {
 		const { slides } = base;
 		const connected = (i: number) => {
 			const id = slides[i]?.continuity.outgoing?.id;
 			return id && id === slides[i + 1]?.continuity.incoming?.id;
 		};
-		let first = selectedIndex;
-		let last = selectedIndex;
+		let first = at;
+		let last = at;
 		while (connected(first - 1)) first--;
 		while (connected(last)) last++;
 		return {
@@ -1226,6 +1249,21 @@
 							? `Unlink Slide ${selectedIndex + 1} ↔ ${selectedIndex + 2}`
 							: `Link Slide ${selectedIndex + 1} ↔ ${selectedIndex + 2}`}
 					</button>
+					<button
+						type="button"
+						onclick={() => seamInput?.click()}
+						class="w-full rounded border border-dashed border-neutral-700 px-3 py-2 text-xs text-neutral-300 hover:border-sky-500"
+					>
+						Use my image across both slides
+					</button>
+					<input
+						bind:this={seamInput}
+						type="file"
+						aria-label="Seam image file"
+						accept="image/png,image/jpeg,image/webp"
+						onchange={handleSeamUpload}
+						hidden
+					/>
 					{#if seamStatuses[selectedIndex]?.linked}
 						<label class="block text-xs text-neutral-300">
 							Seam Inset ({currentSlide.continuity.inset}px)

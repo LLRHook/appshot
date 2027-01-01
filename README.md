@@ -12,7 +12,7 @@ Try **Review text** to edit a translation, then **Save deck**. Open the resultin
 
 ## Quick Start
 
-Use Node.js 24. SvelteKit 3 configuration lives in `app/vite.config.ts`. The lockfile pins both the production renderer (`playwright-core`) and the test runner to 1.66.1. The install does not download browsers.
+Use Node.js 24. `npm ci` stops with `EBADENGINE` on Node 25, because Vitest 5 does not support it. With Homebrew, run `brew install node@24` and put `$(brew --prefix node@24)/bin` first in `PATH`. SvelteKit 3 configuration lives in `app/vite.config.ts`. The lockfile pins both the production renderer (`playwright-core`) and the test runner to 1.66.1. The install does not download browsers.
 
 ```bash
 cd app
@@ -23,6 +23,8 @@ npm run dev
 Open `http://localhost:5173` — edit the built-in synthetic demo deck or load local PNG/JPEG/WebP screenshots, adjust device size, layout, frame style, background, effects, and paired seams, then export.
 
 On phones, the preview stays above the controls. Tablets place it beside them. Use **Slides** to select a screenshot, **Edit** to scroll through its settings, and **Export** to choose PNG or ZIP. The desktop editor keeps both sidebars open.
+
+To run one picture across two neighbouring slides, select the left slide and choose **Use my image across both slides** under Continuity Seam. The image is centred on the join at its own pixel size, so crop it first, for example to 1600 × 600. **Link Slide** adds a sample ribbon instead. **Seam Inset** moves the picture sideways.
 
 **Export PNG** saves the selected slide in single or strip view. ZIP exports capture the whole deck when clicked, so you can keep editing. Cancel stops a local export before download.
 

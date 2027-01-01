@@ -261,6 +261,47 @@ test('seam insets propagate along the chain and stop at an unlinked edge', async
 	await expect(page.getByText('Seam 2↔3: Aligned')).toBeVisible();
 });
 
+test('an uploaded image spans both slides of a seam and can be replaced and undone', async ({
+	page
+}) => {
+	const seam = (red: number, name: string) => {
+		const pixels = new Uint8Array(400 * 200 * 4);
+		for (let i = 0; i < pixels.length; i += 4) pixels.set([red, 37, 91, 255], i);
+		return {
+			name,
+			mimeType: 'image/png',
+			buffer: Buffer.from(encodeRgbaToPng(400, 200, pixels))
+		};
+	};
+	// Read next to the join, where only the seam image is drawn.
+	const edge = async (side: 'left' | 'right') => {
+		await expect(canvas(page)).toHaveAttribute('data-state', 'ready');
+		return canvas(page).evaluate((el: HTMLCanvasElement, side) => {
+			const x = side === 'left' ? el.width - 3 : 2;
+			return Array.from(el.getContext('2d')!.getImageData(x, el.height / 2, 1, 1).data);
+		}, side);
+	};
+	const file = page.getByLabel('Seam image file');
+	await select(page, 2);
+	await page.getByLabel('Seam Inset').waitFor({ state: 'detached' });
+	await file.setInputFiles(seam(210, 'wide.png'));
+	await expect(status(page)).toContainText('slides 2–3 (400×200)');
+	await expect(page.getByText('Seam 2↔3: Aligned')).toBeVisible();
+	await expect.poll(() => edge('left')).toEqual([210, 37, 91, 255]);
+	await select(page, 3);
+	await expect.poll(() => edge('right')).toEqual([210, 37, 91, 255]);
+
+	await select(page, 2);
+	await file.setInputFiles(seam(40, 'other.png'));
+	await expect.poll(() => edge('left')).toEqual([40, 37, 91, 255]);
+	await page.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect.poll(() => edge('left')).toEqual([210, 37, 91, 255]);
+
+	await file.setInputFiles({ name: 'x', mimeType: 'image/png', buffer: Buffer.from('invalid') });
+	await expect(status(page)).toContainText('Upload failed');
+	await expect(page.getByText('Seam 2↔3: Aligned')).toBeVisible();
+});
+
 test('bad files give feedback and a server PNG sends only required images with click-time metadata', async ({
 	page
 }) => {
